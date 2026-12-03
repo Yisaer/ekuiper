@@ -15,6 +15,10 @@ jobs:
         image: emqx/nanomq:0.24.7
         ports:
           - 1883:1883
+      neuronex:
+        image: emqx/neuronex:3.8.1
+        ports:
+          - 127.0.0.1:8085:8085
       postgres:
         image: postgres:16-alpine
         env:
@@ -44,7 +48,18 @@ jobs:
           export KuiperBaseKey="$PWD/${base[0]}"
           "${base[0]}/bin/kuiperd" > kuiperd.log 2>&1 &
           curl --retry 45 --retry-delay 1 --retry-connrefused -fsS http://127.0.0.1:9081/ping
-      - name: Publish samples and reconcile stored scans
+      - name: Start the Mitsubishi PLC and configure NeuronEX collection
+        env:
+          NEURON_ID: ${{ job.services.neuronex.id }}
+        run: |
+          mkdir -p sanling-out
+          network=$(docker inspect -f '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}}{{end}}' "$NEURON_ID")
+          docker run -d --name sanling-plc --network "$network" \
+            -v "$PWD/test/sanling:/app:ro" -v "$PWD/sanling-out:/app/sanling-out" \
+            -w /app python:3.12-alpine python -B scan_cycle.py
+          export PLC_IP=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' sanling-plc)
+          /usr/bin/python3 test/sanling/configure_neuron.py
+      - name: Observe real MQTT samples and reconcile stored scans
         run: |
           psql "$PGURL" -v ON_ERROR_STOP=1 -f test/sanling/schema.sql
           /usr/bin/python3 -u test/sanling/workload.py
@@ -60,4 +75,4 @@ jobs:
             kuiperd.log
             _build/kuiper-*/log/
             rule-status.json
-            sanling-result.json
+            sanling-out/*.json*
