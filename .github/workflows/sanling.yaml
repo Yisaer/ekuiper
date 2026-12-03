@@ -55,14 +55,21 @@ jobs:
           mkdir -p sanling-out
           network=$(docker inspect -f '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}}{{end}}' "$NEURON_ID")
           docker run -d --name sanling-plc --network "$network" \
-            -v "$PWD/test/sanling:/app:ro" -v "$PWD/sanling-out:/app/sanling-out" \
-            -w /app python:3.12-alpine python -B scan_cycle.py
+            -v "$PWD/test/sanling:/app:ro" -v "$PWD/sanling-out:/sanling-out" \
+            -w / python:3.12-alpine python -B /app/scan_cycle.py
           export PLC_IP=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' sanling-plc)
           /usr/bin/python3 test/sanling/configure_neuron.py
       - name: Observe real MQTT samples and reconcile stored scans
         run: |
           psql "$PGURL" -v ON_ERROR_STOP=1 -f test/sanling/schema.sql
           /usr/bin/python3 -u test/sanling/workload.py
+      - name: Stop the PLC simulator
+        if: always()
+        run: |
+          if docker container inspect sanling-plc >/dev/null 2>&1; then
+            docker logs sanling-plc > plc.log 2>&1
+            docker rm -f sanling-plc
+          fi
       - name: Collect rule status
         if: always()
         run: curl -sS http://127.0.0.1:9081/rules/sanling/status > rule-status.json
@@ -72,6 +79,7 @@ jobs:
         with:
           name: sanling-results
           path: |
+            plc.log
             kuiperd.log
             _build/kuiper-*/log/
             rule-status.json
