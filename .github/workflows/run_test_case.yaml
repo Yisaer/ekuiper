@@ -5,6 +5,13 @@ concurrency:
   cancel-in-progress: true
 
 on:
+  workflow_dispatch:
+    inputs:
+      scenario:
+        description: Integration scenario to run
+        type: choice
+        options: [sanling]
+        default: sanling
   push:
     tags:
       - "*"
@@ -21,7 +28,12 @@ permissions:
   contents: read
 
 jobs:
+  sanling:
+    if: github.event_name == 'workflow_dispatch' && inputs.scenario == 'sanling'
+    uses: ./.github/workflows/sanling.yaml
+
   run_unit_tests:
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -101,6 +113,7 @@ jobs:
           path: fvt_coverage.xml
 
   run_fvt_tests:
+    if: github.event_name != 'workflow_dispatch'
     uses: ./.github/workflows/run_fvt_tests.yaml
 
   upload_coverage:
